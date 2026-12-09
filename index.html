@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>樹木計測ノート</title>
+<meta name="claude:search" content="樹木の樹高・幹周・枝張を現地で測って記録する携帯向けの計測ノート。傾きセンサーと水平距離による樹高の三角測量、写真上の基準物から幹周や樹高を求める機能、樹種と規格ごとの本数集計、CSV出力がある。造園の毎木調査や植栽数量の拾い出しに使う野帳アプリ。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+/* VOICE: 現場の野帳。迷わない大きなボタン、数字がいちばん大きい
+   IDEA: 測量野帳（緑の表紙に方眼の中身）
+   PICTURE: 計測中の大きな角度表示と照準。記録画面ではフォームそのもの
+   COLOUR and TYPE: 野帳の深緑 + 白 + 測量杭の朱。Noto Sans JP、数字は tabular
+   LAYOUT: 1カラム、下に4つのタブ */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1a15);--ink:light-dark(#14211b,#e8efe9);--sub:light-dark(#5b6b63,#9fb1a7);--line:light-dark(#d7e0da,#2a3a32);--card:light-dark(#f3f7f4,#16241d);--green:#1f5a3d;--acc:#e0482b;--ok:#1f7a4d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Hiragino Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+header{background:var(--green);color:#fff;padding:14px 16px 12px}
+header h1{margin:0;font-size:20px;line-height:1.2}
+header p{margin:2px 0 0;font-size:13px;opacity:.85}
+main{max-width:640px;margin:0 auto;padding:12px 14px}
+section.view{display:none}section.view.on{display:block}
+h2{font-size:18px;margin:18px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+label{display:block;font-size:14px;color:var(--sub);margin:8px 0 4px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #f0a08f;outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}.row>*{flex:1 1 120px}
+button{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--green);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--green);color:#fff;border-color:var(--green)}
+button.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.sm{min-height:36px;font-size:14px;padding:4px 10px}
+button:disabled{opacity:.4}
+.big{font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{font-size:13px;color:var(--sub)}
+.tag{display:inline-block;font-size:12px;border:1px solid var(--acc);color:var(--acc);border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px}
+.warn{background:light-dark(#fff1ed,#2b1712);border-color:#f0a08f}
+nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;min-height:60px;font-size:14px;color:var(--sub)}
+nav button.on{color:var(--green);font-weight:700;box-shadow:inset 0 3px 0 var(--green)}
+:root[data-theme=dark] nav button.on{color:#7fd1a6}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) nav button.on{color:#7fd1a6}}
+.result{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums}
+.vid{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:3/4;max-height:52vh;margin:8px auto}
+.vid video{width:100%;height:100%;object-fit:cover}
+.vid .x{position:absolute;inset:0;pointer-events:none}
+.vid .x::before,.vid .x::after{content:"";position:absolute;background:var(--acc)}
+.vid .x::before{left:50%;top:0;bottom:0;width:2px;margin-left:-1px}
+.vid .x::after{top:50%;left:0;right:0;height:2px;margin-top:-1px}
+canvas.ph{width:100%;border-radius:8px;touch-action:manipulation;background:#000;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+td.n,th.n{text-align:right}
+.scroll{overflow-x:auto}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:none;gap:10px;align-items:center;z-index:9;max-width:92vw}
+.toast button{min-height:32px;padding:2px 10px;color:var(--bg);border-color:var(--bg);background:transparent}
+.hide{display:none!important}
+ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--sub)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.big{transition:color .2s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header><h1>樹木計測ノート</h1><p>樹高 H・幹周 C・枝張 W を測って記録する</p></header>
+<main>
+
+<!-- ===== 記録 ===== -->
+<section class="view on" id="v-rec">
+  <div id="envNote" class="card warn hide"></div>
+  <div class="row">
+    <div style="flex:0 1 110px"><label for="f-no">番号</label><input id="f-no" inputmode="numeric"></div>
+    <div><label for="f-sp">樹種</label><input id="f-sp" list="spList" placeholder="例：ソメイヨシノ" autocomplete="off"></div>
+  </div>
+  <datalist id="spList"></datalist>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="f-h">樹高 H（m）</label><input id="f-h" inputmode="decimal" placeholder="0.0"></div>
+      <div style="flex:0 1 auto"><button class="pri" id="b-hTilt">傾きで測る</button></div>
+      <div style="flex:0 1 auto"><button id="b-hPhoto">写真で測る</button></div>
+    </div>
+    <p class="note" id="f-hm"></p>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="f-c">幹周 C（cm）<span class="tag">地上1.2m</span></label><input id="f-c" inputmode="decimal" placeholder="0"></div>
+      <div style="flex:0 1 auto"><button id="b-cPhoto">写真で測る</button></div>
+    </div>
+    <label><input type="checkbox" id="f-multi" style="width:auto"> 株立ち（幹が複数）</label>
+    <div id="multiBox" class="hide">
+      <p class="note">各幹の周長を入れると、総和の70%を幹周 C に入れます。<span class="tag">要確認</span></p>
+      <div id="stems"></div>
+      <button class="sm" id="b-addStem">幹を追加</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="f-w1">枝張 最長（m）</label><input id="f-w1" inputmode="decimal"></div>
+      <div><label for="f-w2">枝張 最短（m）</label><input id="f-w2" inputmode="decimal"></div>
+    </div>
+    <p class="note">W = 最長と最短の平均 <span class="num" id="f-w">―</span> m <span class="tag">要確認</span></p>
+  </div>
+
+  <label for="f-loc">位置メモ</label><input id="f-loc" placeholder="例：北側園路沿い 東から3本目">
+  <div class="row" style="margin-top:6px">
+    <div><p class="note" id="f-gps" style="margin:0">緯度経度：未取得</p></div>
+    <div style="flex:0 1 auto"><button class="sm" id="b-gps">現在地を記録</button></div>
+  </div>
+  <label for="f-memo">備考</label><textarea id="f-memo" rows="2"></textarea>
+  <div class="row" style="margin-top:12px">
+    <button class="pri" id="b-save" style="flex:2 1 160px">保存して次の木へ</button>
+    <button id="b-clear">入力を消す</button>
+  </div>
+  <p class="note" id="editing"></p>
+</section>
+
+<!-- ===== 樹高：傾き ===== -->
+<section class="view" id="v-tilt">
+  <h2>樹高を傾きで測る</h2>
+  <ol class="steps note">
+    <li>木から水平に離れ、根元までの水平距離を入れる（巻尺か歩測）。</li>
+    <li>iPhoneを縦に持ち、カメラの十字を<strong>木のてっぺん</strong>に合わせて「てっぺん」を押す。</li>
+    <li>同じ場所から十字を<strong>根元</strong>に合わせて「根元」を押す。</li>
+  </ol>
+  <div class="row">
+    <div><label for="t-d">水平距離 D（m）</label><input id="t-d" inputmode="decimal" placeholder="例：15"></div>
+    <div><label for="t-step">歩数から計算</label><input id="t-step" inputmode="numeric" placeholder="歩数"></div>
+  </div>
+  <p class="note">歩幅 <span id="t-stride"></span> m（設定で変更）。木の高さと同じくらい離れると誤差が小さくなります。</p>
+  <div class="row">
+    <button class="pri" id="t-start">センサーを使う</button>
+    <select id="t-mode" style="flex:0 1 190px"><option value="cam">カメラで照準</option><option value="edge">本体の上端で照準</option></select>
+  </div>
+  <div class="vid hide" id="t-vid"><video id="t-video" playsinline muted autoplay></video><div class="x"></div></div>
+  <p class="note hide" id="t-edgeNote">画面を上に向けて持ち、本体の長い辺に沿って下端から上端の先を目で見通します。</p>
+  <div class="card" style="text-align:center">
+    <div class="note">いまの仰角</div>
+    <div class="big" id="t-ang">―</div>
+    <div class="note" id="t-msg">「センサーを使う」を押してください</div>
+  </div>
+  <div class="row">
+    <button class="acc" id="t-top" disabled>てっぺん</button>
+    <button class="acc" id="t-base" disabled>根元</button>
+  </div>
+  <div class="row note"><div>てっぺん <span class="num" id="t-a1">―</span></div><div>根元 <span class="num" id="t-a2">―</span></div></div>
+  <details class="card"><summary>センサーが使えないとき（角度を手入力）</summary>
+    <div class="row"><div><label for="t-m1">てっぺんの仰角（度）</label><input id="t-m1" inputmode="decimal"></div><div><label for="t-m2">根元の角度（度・下はマイナス）</label><input id="t-m2" inputmode="decimal"></div></div>
+  </details>
+  <div class="card" style="text-align:center"><div class="note">樹高 H = D ×（tan てっぺん − tan 根元）</div><div class="result" id="t-res">― m</div></div>
+  <div class="row"><button class="pri" id="t-use" disabled>この値を使う</button><button id="t-back">戻る</button></div>
+</section>
+
+<!-- ===== 写真で測る（共通） ===== -->
+<section class="view" id="v-photo">
+  <h2 id="p-title"></h2>
+  <ol class="steps note" id="p-steps"></ol>
+  <div class="row"><div><label for="p-ref" id="p-refLabel"></label><input id="p-ref" inputmode="decimal"></div></div>
+  <label for="p-file">写真</label>
+  <input type="file" id="p-file" accept="image/*" capture="environment">
+  <p class="note" id="p-next"></p>
+  <canvas class="ph hide" id="p-cv"></canvas>
+  <div class="row" style="margin-top:8px"><button class="sm" id="p-undo">1点戻す</button><button class="sm" id="p-reset">点を全部消す</button></div>
+  <div class="card" style="text-align:center"><div class="result" id="p-res">―</div><div class="note" id="p-sub"></div></div>
+  <div class="row"><button class="pri" id="p-use" disabled>この値を使う</button><button id="p-back">戻る</button></div>
+</section>
+
+<!-- ===== 一覧 ===== -->
+<section class="view" id="v-list">
+  <h2>記録した木 <span class="note" id="l-count"></span></h2>
+  <p class="note">行を押すと修正できます。</p>
+  <table class="stack"><thead><tr><th>番号</th><th>樹種</th><th class="n">H(m)</th><th class="n">C(cm)</th><th class="n">W(m)</th><th>位置</th><th></th></tr></thead><tbody id="l-body"></tbody></table>
+  <p class="note" id="l-empty">まだ記録がありません。</p>
+  <h2>スプレッドシートへ出す</h2>
+  <div class="row">
+    <button class="pri" id="x-csv">CSVファイルを保存</button>
+    <button id="x-copy">表をコピー</button>
+  </div>
+  <p class="note">「表をコピー」はNumbersやGoogleスプレッドシートのセルにそのまま貼り付けられます。CSVはExcelで文字化けしない形式（UTF-8 BOM付き）です。</p>
+</section>
+
+<!-- ===== 集計 ===== -->
+<section class="view" id="v-sum">
+  <h2>樹種・規格ごとの本数</h2>
+  <p class="note">樹高3m以上は高木として幹周で、3m未満は樹高で区分しています（令和8年度 土木工事数量算出要領 第4編1章 公園植栽工の区分による）。</p>
+  <div class="scroll"><table><thead><tr><th>樹種</th><th>規格区分</th><th class="n">本数</th></tr></thead><tbody id="s-body"></tbody></table></div>
+  <p class="note" id="s-total"></p>
+  <div class="row"><button id="s-csv">集計をCSVで保存</button><button id="s-copy">集計をコピー</button></div>
+</section>
+
+<!-- ===== 設定 ===== -->
+<section class="view" id="v-set">
+  <h2>設定</h2>
+  <label for="g-stride">歩幅（m）<span class="tag">初期値は推測</span></label><input id="g-stride" inputmode="decimal">
+  <label for="g-sp">よく使う樹種（読点か改行で区切る）</label><textarea id="g-sp" rows="4"></textarea>
+  <button class="pri" id="g-save" style="margin-top:10px">設定を保存</button>
+  <h2>測り方と精度のめやす</h2>
+  <div class="card note">
+    <p><strong>樹高（傾き）</strong>：角度の読み取り誤差±1°、距離15mで約±0.3m。距離の誤差はそのまま比率で効きます（距離が5%違えば樹高も5%違う）。てっぺんが見えにくい広葉樹は高めに出やすいので注意。</p>
+    <p><strong>樹高（写真）</strong>：高さの分かる物（箱尺など）を木の横に立てて撮影。上を見上げる写真ほど誤差が大きく、10〜20%ずれることがあります。</p>
+    <p><strong>幹周（写真）</strong>：幅の分かる物（定規・A4用紙など）を幹の1.2mの高さに当て、正面から撮影。幹を円とみなして直径×πで計算するので、楕円や凹凸のある幹は5〜10%ずれます。<strong>規格の判定には巻尺の実測をおすすめします。</strong></p>
+    <p><strong>枝張</strong>：巻尺か歩測で最長・最短方向を測って入力してください。</p>
+  </div>
+  <h2>データ</h2>
+  <button id="g-wipe">全データを消す</button>
+  <p class="note">データはこのiPhoneのこのブラウザの中だけに保存されます。こまめにCSVで保存してください。</p>
+</section>
+</main>
+
+<nav>
+  <button class="on" data-v="rec">記録</button>
+  <button data-v="list">一覧</button>
+  <button data-v="sum">集計</button>
+  <button data-v="set">設定</button>
+</nav>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastBtn" class="hide">元に戻す</button></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='treeRec_v1',SKEY='treeSet_v1';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(String(v).replace(/[，,]/g,'.').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isFinite(n)?n:null};
+const f=(v,d)=>v==null?'':v.toFixed(d);
+const load=(k,def)=>{try{return JSON.parse(localStorage.getItem(k))??def}catch(e){return def}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+let recs=load(KEY,[]);
+let set=Object.assign({stride:0.7,species:'ソメイヨシノ、ケヤキ、イチョウ、クスノキ、ハナミズキ、モミジ（イロハモミジ）、サクラ類、マツ（クロマツ）、ヤマボウシ、シラカシ、コブシ、トウカエデ'},load(SKEY,{}));
+let editId=null,gps=null,hMethod='',cMethod='';
+const inFrame=(()=>{try{return window.self!==window.top}catch(e){return true}})();
+
+/* ---- 画面切替 ---- */
+let back='rec';
+function show(v){document.querySelectorAll('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  if(v==='list')renderList();if(v==='sum')renderSum();scrollTo(0,0);if(v!=='tilt')stopCam()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+
+let tt;function toast(msg,undo){$('toastMsg').textContent=msg;$('toastBtn').classList.toggle('hide',!undo);$('toastBtn').onclick=()=>{undo();$('toast').style.display='none'};$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',undo?6000:2500)}
+
+/* ---- 記録フォーム ---- */
+function nextNo(){let best=null,bn=-1;for(const r of recs){const m=String(r.no).match(/^(.*?)(\d+)$/);if(m&&+m[2]>bn){bn=+m[2];best=m}}
+  if(!best)return '001';const n=String(bn+1);return best[1]+n.padStart(best[2].length,'0')}
+function fillSpecies(){$('spList').innerHTML=set.species.split(/[、,，\n]+/).map(s=>s.trim()).filter(Boolean).concat([...new Set(recs.map(r=>r.sp))]).filter((v,i,a)=>v&&a.indexOf(v)===i).map(s=>`<option value="${esc(s)}">`).join('')}
+function stemRow(v=''){const d=document.createElement('div');d.className='row';d.innerHTML=`<div><input class="stem" inputmode="decimal" placeholder="幹の周長 cm" value="${esc(v)}"></div><div style="flex:0 1 auto"><button class="sm">削除</button></div>`;d.querySelector('button').onclick=()=>{d.remove();calcStems()};d.querySelector('input').oninput=calcStems;$('stems').appendChild(d)}
+function calcStems(){const v=[...document.querySelectorAll('.stem')].map(i=>num(i.value)).filter(x=>x!=null);if(v.length){$('f-c').value=Math.round(v.reduce((a,b)=>a+b,0)*0.7);cMethod='株立ち（総和×0.7）'}}
+$('f-multi').onchange=()=>{$('multiBox').classList.toggle('hide',!$('f-multi').checked);if($('f-multi').checked&&!document.querySelector('.stem')){stemRow();stemRow()}};
+$('b-addStem').onclick=()=>stemRow();
+function calcW(){const a=num($('f-w1').value),b=num($('f-w2').value);const w=a!=null&&b!=null?(a+b)/2:(a??b);$('f-w').textContent=w==null?'―':w.toFixed(2);return w}
+$('f-w1').oninput=$('f-w2').oninput=calcW;
+$('f-h').oninput=()=>{hMethod='手入力';$('f-hm').textContent=''};
+$('f-c').oninput=()=>{cMethod='手入力'};
+function clearForm(){editId=null;gps=null;hMethod=cMethod='';['f-sp','f-h','f-c','f-w1','f-w2','f-loc','f-memo'].forEach(i=>$(i).value='');$('f-no').value=nextNo();$('f-multi').checked=false;$('multiBox').classList.add('hide');$('stems').innerHTML='';$('f-hm').textContent='';$('f-gps').textContent='緯度経度：未取得';$('editing').textContent='';calcW()}
+function loadForm(r){editId=r.id;gps=r.lat!=null?{lat:r.lat,lng:r.lng}:null;hMethod=r.hm||'';cMethod=r.cm||'';$('f-no').value=r.no;$('f-sp').value=r.sp;$('f-h').value=f(r.h,1);$('f-c').value=f(r.c,0);$('f-w1').value=f(r.w1,2);$('f-w2').value=f(r.w2,2);$('f-loc').value=r.loc||'';$('f-memo').value=r.memo||'';
+  $('stems').innerHTML='';$('f-multi').checked=!!(r.stems&&r.stems.length);$('multiBox').classList.toggle('hide',!$('f-multi').checked);(r.stems||[]).forEach(s=>stemRow(s));
+  $('f-hm').textContent=hMethod?'測り方：'+hMethod:'';$('f-gps').textContent=gps?`緯度経度：${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`:'緯度経度：未取得';$('editing').textContent=`番号 ${r.no} を修正中です。`;calcW();show('rec')}
+$('b-clear').onclick=clearForm;
+$('b-save').onclick=()=>{
+  const sp=$('f-sp').value.trim(),no=$('f-no').value.trim();
+  if(!no){toast('番号を入れてください');return}
+  if(!sp){toast('樹種を入れてください');return}
+  if(recs.some(r=>r.no===no&&r.id!==editId)){toast(`番号 ${no} はもう使われています`);return}
+  const stems=[...document.querySelectorAll('.stem')].map(i=>num(i.value)).filter(x=>x!=null);
+  const old=recs.find(r=>r.id===editId);
+  const r={id:editId||Date.now().toString(36)+Math.random().toString(36).slice(2,6),no,sp,h:num($('f-h').value),c:num($('f-c').value),w1:num($('f-w1').value),w2:num($('f-w2').value),w:calcW(),stems:$('f-multi').checked?stems:[],hm:hMethod,cm:cMethod,loc:$('f-loc').value.trim(),memo:$('f-memo').value.trim(),lat:gps?.lat??null,lng:gps?.lng??null,t:old?old.t:new Date().toISOString()};
+  if(old)recs[recs.indexOf(old)]=r;else recs.push(r);
+  const ok=store(KEY,recs);fillSpecies();
+  toast(ok?`番号 ${no}（${sp}）を保存しました`:'保存できませんでした。CSVで書き出してください');
+  const keepSp=sp;clearForm();if(!old)$('f-sp').value=keepSp};
+$('b-gps').onclick=()=>{if(!navigator.geolocation){toast('位置情報が使えません');return}$('f-gps').textContent='取得中…';
+  navigator.geolocation.getCurrentPosition(p=>{gps={lat:p.coords.latitude,lng:p.coords.longitude};$('f-gps').textContent=`緯度経度：${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}（±${Math.round(p.coords.accuracy)}m）`},
+  ()=>{$('f-gps').textContent='緯度経度：取得できませんでした';},{enableHighAccuracy:true,timeout:15000})};
+
+/* ---- 樹高：傾き ---- */
+let samples=[],a1=null,a2=null,sensorOn=false,stream=null;
+$('t-stride').textContent=set.stride;
+$('t-step').oninput=()=>{const n=num($('t-step').value);if(n!=null){$('t-d').value=(n*set.stride).toFixed(1);calcH()}};
+$('t-d').oninput=calcH;$('t-m1').oninput=$('t-m2').oninput=calcH;
+const rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
+function elev(e){const b=rad(e.beta||0),g=rad(e.gamma||0);
+  return $('t-mode').value==='cam'?deg(Math.asin(Math.max(-1,Math.min(1,-Math.cos(b)*Math.cos(g))))):deg(Math.asin(Math.sin(b)))}
+function onOri(e){if(e.beta==null)return;samples.push(elev(e));if(samples.length>12)samples.shift();
+  const a=cur();$('t-ang').textContent=(a>=0?'+':'')+a.toFixed(1)+'°';
+  const sd=Math.sqrt(samples.reduce((s,x)=>s+(x-a)**2,0)/samples.length);
+  $('t-msg').textContent=sd>0.6?'手ぶれしています。脇をしめて静止してください':'安定しています';}
+const cur=()=>samples.reduce((a,b)=>a+b,0)/samples.length;
+async function startCam(){if($('t-mode').value!=='cam'||!navigator.mediaDevices?.getUserMedia){$('t-vid').classList.add('hide');$('t-edgeNote').classList.toggle('hide',$('t-mode').value==='cam');return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});$('t-video').srcObject=stream;$('t-vid').classList.remove('hide');$('t-edgeNote').classList.add('hide')}
+  catch(e){$('t-vid').classList.add('hide');toast('カメラが使えません。「本体の上端で照準」に切り替えてください')}}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('t-vid').classList.add('hide')}
+$('t-mode').onchange=()=>{samples=[];$('t-edgeNote').classList.toggle('hide',$('t-mode').value==='cam');stopCam();if(sensorOn)startCam()};
+$('t-start').onclick=async()=>{
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw new Error('denied')}}
+  catch(e){$('t-msg').textContent='傾きセンサーの許可が得られませんでした。下の「角度を手入力」を使ってください';return}
+  if(!sensorOn){window.addEventListener('deviceorientation',onOri);sensorOn=true}
+  setTimeout(()=>{if(!samples.length)$('t-msg').textContent='センサーの値が来ません。このページでは傾きセンサーが使えない可能性があります'},2500);
+  $('t-top').disabled=$('t-base').disabled=false;$('t-msg').textContent='センサー待ち…';startCam()};
+$('t-top').onclick=()=>{if(!samples.length)return;a1=cur();$('t-a1').textContent=a1.toFixed(1)+'°';$('t-m1').value=a1.toFixed(1);calcH()};
+$('t-base').onclick=()=>{if(!samples.length)return;a2=cur();$('t-a2').textContent=a2.toFixed(1)+'°';$('t-m2').value=a2.toFixed(1);calcH()};
+let hRes=null;
+function calcH(){const d=num($('t-d').value),x1=num($('t-m1').value),x2=num($('t-m2').value);hRes=null;
+  if(d!=null&&x1!=null&&x2!=null&&x1<89&&x2>-89&&x1>x2){hRes=d*(Math.tan(rad(x1))-Math.tan(rad(x2)))}
+  $('t-res').textContent=hRes==null?'― m':hRes.toFixed(1)+' m';$('t-use').disabled=hRes==null}
+$('b-hTilt').onclick=()=>{a1=a2=null;$('t-a1').textContent=$('t-a2').textContent='―';$('t-m1').value=$('t-m2').value='';calcH();show('tilt')};
+$('t-use').onclick=()=>{$('f-h').value=hRes.toFixed(1);hMethod=`傾き（D=${$('t-d').value}m）`;$('f-hm').textContent='測り方：'+hMethod;show('rec')};
+$('t-back').onclick=()=>show('rec');
+
+/* ---- 写真で測る（共通） ---- */
+const P={h:{title:'樹高を写真で測る',ref:'基準物の高さ（m）',refDef:'2.0',pts:['基準物の上端','基準物の下端','木のてっぺん','木の根元'],
+  steps:['高さの分かる物（箱尺・ポールなど）を木の根元の横にまっすぐ立てる。','木全体と基準物が写るよう、なるべく離れて水平に構えて撮影する。','写真の上を押して、指示どおり4点を順に打つ。']},
+  c:{title:'幹周を写真で測る',ref:'基準物の幅（m）',refDef:'0.297',pts:['基準物の左端','基準物の右端','幹の左端','幹の右端'],
+  steps:['幅の分かる物（A4用紙の長辺0.297m、定規など）を、地上1.2mの高さで幹に水平に当てる。','幹の正面から、1m以上離れて水平に撮影する。','写真の上を押して、指示どおり4点を順に打つ。']}};
+let pk='h',img=null,pts=[],pRes=null;
+function openPhoto(k){pk=k;const c=P[k];$('p-title').textContent=c.title;$('p-steps').innerHTML=c.steps.map(s=>`<li>${s}</li>`).join('');$('p-refLabel').textContent=c.ref;if(!$('p-ref').value||$('p-ref').dataset.k!==k){$('p-ref').value=c.refDef;$('p-ref').dataset.k=k}
+  img=null;pts=[];$('p-file').value='';$('p-cv').classList.add('hide');pCalc();show('photo')}
+$('b-hPhoto').onclick=()=>openPhoto('h');$('b-cPhoto').onclick=()=>openPhoto('c');
+$('p-file').onchange=()=>{const fl=$('p-file').files[0];if(!fl)return;const u=URL.createObjectURL(fl);const im=new Image();im.onload=()=>{img=im;pts=[];$('p-cv').classList.remove('hide');draw();pCalc()};im.src=u};
+function draw(){const cv=$('p-cv');if(!img)return;const W=cv.clientWidth||600;const sc=W/img.naturalWidth;cv.width=W*devicePixelRatio;cv.height=img.naturalHeight*sc*devicePixelRatio;cv.style.height=img.naturalHeight*sc+'px';
+  const x=cv.getContext('2d');x.setTransform(devicePixelRatio*sc,0,0,devicePixelRatio*sc,0,0);x.drawImage(img,0,0);
+  const r=8/sc;x.lineWidth=3/sc;x.font=`${14/sc}px sans-serif`;
+  pts.forEach((p,i)=>{x.strokeStyle=x.fillStyle=i<2?'#ffd400':'#e0482b';x.beginPath();x.arc(p.x,p.y,r,0,7);x.stroke();x.beginPath();x.moveTo(p.x-r*2,p.y);x.lineTo(p.x+r*2,p.y);x.moveTo(p.x,p.y-r*2);x.lineTo(p.x,p.y+r*2);x.stroke();x.fillText(i+1,p.x+r*1.4,p.y-r*1.4)});
+  for(const [a,b] of [[0,1],[2,3]])if(pts[b]){x.strokeStyle=a?'#e0482b':'#ffd400';x.beginPath();x.moveTo(pts[a].x,pts[a].y);x.lineTo(pts[b].x,pts[b].y);x.stroke()}}
+const roP=new ResizeObserver(draw);roP.observe($('p-cv'));
+$('p-cv').addEventListener('click',e=>{if(!img||pts.length>=4)return;const cv=$('p-cv'),b=cv.getBoundingClientRect(),sc=b.width/img.naturalWidth;pts.push({x:(e.clientX-b.left)/sc,y:(e.clientY-b.top)/sc});draw();pCalc()});
+$('p-undo').onclick=()=>{pts.pop();draw();pCalc()};$('p-reset').onclick=()=>{pts=[];draw();pCalc()};$('p-ref').oninput=pCalc;
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function pCalc(){const c=P[pk];$('p-next').textContent=!img?'写真を選ぶか撮影してください':pts.length<4?`次に押す点：${pts.length+1}. ${c.pts[pts.length]}`:'4点そろいました';
+  pRes=null;const ref=num($('p-ref').value);let sub='';
+  if(pts.length===4&&ref){const rp=dist(pts[0],pts[1]),tp=dist(pts[2],pts[3]);if(rp>0){if(pk==='h'){pRes=ref*tp/rp;sub=`基準 ${ref}m が ${rp.toFixed(0)}px、木が ${tp.toFixed(0)}px`}else{const d=ref*tp/rp;pRes=Math.PI*d*100;sub=`幹の直径 約${(d*100).toFixed(1)}cm × π`}}}
+  $('p-res').textContent=pRes==null?'―':(pk==='h'?'樹高 '+pRes.toFixed(1)+' m':'幹周 '+pRes.toFixed(0)+' cm');$('p-sub').textContent=sub;$('p-use').disabled=pRes==null}
+$('p-use').onclick=()=>{if(pk==='h'){$('f-h').value=pRes.toFixed(1);hMethod=`写真（基準${$('p-ref').value}m）`;$('f-hm').textContent='測り方：'+hMethod}else{$('f-c').value=Math.round(pRes);cMethod=`写真（基準${$('p-ref').value}m）`}show('rec')};
+$('p-back').onclick=()=>show('rec');
+
+/* ---- 一覧 ---- */
+const sorted=()=>[...recs].sort((a,b)=>String(a.no).localeCompare(String(b.no),'ja',{numeric:true}));
+function renderList(){const L=sorted();$('l-count').textContent=L.length?`${L.length}本`:'';$('l-empty').classList.toggle('hide',L.length>0);
+  $('l-body').innerHTML=L.map(r=>`<tr data-id="${esc(r.id)}"><td>${esc(r.no)}</td><td>${esc(r.sp)}</td><td class="n num">${f(r.h,1)}</td><td class="n num">${f(r.c,0)}</td><td class="n num">${f(r.w,1)}</td><td>${esc(r.loc)}</td><td><button class="sm del" data-id="${esc(r.id)}">削除</button></td></tr>`).join('');
+  $('l-body').querySelectorAll('tr').forEach(tr=>tr.onclick=e=>{if(e.target.closest('.del'))return;const r=recs.find(x=>x.id===tr.dataset.id);if(r)loadForm(r)});
+  $('l-body').querySelectorAll('.del').forEach(b=>b.onclick=()=>{if(b.dataset.armed){const i=recs.findIndex(x=>x.id===b.dataset.id);const [gone]=recs.splice(i,1);store(KEY,recs);renderList();toast(`番号 ${gone.no} を削除しました`,()=>{recs.push(gone);store(KEY,recs);renderList()})}else{b.dataset.armed=1;b.textContent='本当に削除';b.classList.add('acc')}})}
+const HEAD=['樹木番号','樹種','樹高_m','幹周_cm','株立','枝張_m','計測日','緯度','経度','備考'];
+const ymd=t=>{const d=new Date(t);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const noteOf=r=>[r.loc&&'位置:'+r.loc,r.stems&&r.stems.length&&`${r.stems.length}本立ち(${r.stems.map(x=>Math.round(x)).join('+')}cm)`,(r.w1!=null&&r.w2!=null)&&`枝張${f(r.w1,1)}/${f(r.w2,1)}m`,r.hm&&'H:'+r.hm,r.cm&&'C:'+r.cm,r.memo].filter(Boolean).join(' ');
+const rowOf=r=>[r.no,r.sp,f(r.h,1),f(r.c,0),r.stems&&r.stems.length?'○':'',f(r.w,1),ymd(r.t),r.lat==null?'':r.lat.toFixed(7),r.lng==null?'':r.lng.toFixed(7),noteOf(r)];
+const csvOf=rows=>'﻿'+rows.map(r=>r.map(v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
+const tsvOf=rows=>rows.map(r=>r.map(v=>String(v??'').replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+const today=()=>{const d=new Date();return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`};
+let dl=null;try{if(window.claude&&claude.use)claude.use('downloads').then(x=>dl=x).catch(()=>{})}catch(e){}
+async function saveFile(name,text){
+  if(dl){try{await dl.save({filename:name,data:new Blob([text],{type:'text/csv'})});return}catch(e){toast('保存できませんでした。「コピー」を使ってください');return}}
+  if(inFrame){toast('この画面ではファイル保存ができません。「コピー」を使ってください');return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();a.remove()}
+async function copy(text){try{await navigator.clipboard.writeText(text);toast('コピーしました。表計算アプリに貼り付けてください')}catch(e){toast('コピーできませんでした')}}
+$('x-csv').onclick=()=>{if(!recs.length){toast('記録がありません');return}saveFile(`${today()}_樹木計測.csv`,csvOf([HEAD,...sorted().map(rowOf)]))};
+$('x-copy').onclick=()=>{if(!recs.length){toast('記録がありません');return}copy(tsvOf([HEAD,...sorted().map(rowOf)]))};
+
+/* ---- 集計 ---- */
+function kubun(r){const h=r.h,c=r.c;if(h==null)return '樹高未入力';
+  if(h>=3){if(c==null)return '高木（幹周未入力）';if(c<15)return '高木 C15cm未満';if(c<25)return '高木 C15〜25cm未満';if(c<40)return '高木 C25〜40cm未満';if(c<60)return '高木 C40〜60cm未満';if(c<90)return '高木 C60〜90cm未満';return '高木 C90cm以上（区分外）'}
+  if(h<0.5)return '低木 H0.5m未満';if(h<1)return '中木 H0.5〜1.0m未満';if(h<2)return '中木 H1.0〜2.0m未満';return '中木 H2.0〜3.0m未満'}
+const KORDER=['低木 H0.5m未満','中木 H0.5〜1.0m未満','中木 H1.0〜2.0m未満','中木 H2.0〜3.0m未満','高木 C15cm未満','高木 C15〜25cm未満','高木 C25〜40cm未満','高木 C40〜60cm未満','高木 C60〜90cm未満','高木 C90cm以上（区分外）','高木（幹周未入力）','樹高未入力'];
+function sumRows(){const m=new Map();for(const r of recs){const k=r.sp+'|'+kubun(r);m.set(k,(m.get(k)||0)+1)}
+  return [...m].map(([k,n])=>[...k.split('|'),n]).sort((a,b)=>a[0].localeCompare(b[0],'ja')||KORDER.indexOf(a[1])-KORDER.indexOf(b[1]))}
+function renderSum(){const S=sumRows();$('s-body').innerHTML=S.length?S.map(s=>`<tr><td>${esc(s[0])}</td><td>${esc(s[1])}</td><td class="n num">${s[2]}</td></tr>`).join(''):'<tr><td colspan="3" class="note">まだ記録がありません。</td></tr>';
+  $('s-total').textContent=S.length?`合計 ${recs.length}本・${new Set(recs.map(r=>r.sp)).size}樹種`:''}
+const SH=['樹種','規格区分','本数'];
+$('s-csv').onclick=()=>saveFile(`${today()}_樹木集計.csv`,csvOf([SH,...sumRows()]));
+$('s-copy').onclick=()=>copy(tsvOf([SH,...sumRows()]));
+
+/* ---- 設定 ---- */
+$('g-stride').value=set.stride;$('g-sp').value=set.species;
+$('g-save').onclick=()=>{const s=num($('g-stride').value);if(s&&s>0.2&&s<1.5)set.stride=s;set.species=$('g-sp').value;store(SKEY,set);$('t-stride').textContent=set.stride;fillSpecies();toast('設定を保存しました')};
+$('g-wipe').onclick=()=>{const b=$('g-wipe');if(!b.dataset.armed){b.dataset.armed=1;b.textContent='もう一度押すと全部消えます';b.classList.add('acc');return}
+  const bak=recs;recs=[];store(KEY,recs);b.dataset.armed='';b.textContent='全データを消す';b.classList.remove('acc');clearForm();toast('全データを消しました',()=>{recs=bak;store(KEY,recs);clearForm()})};
+
+if(inFrame){$('envNote').classList.remove('hide');$('envNote').innerHTML='<strong>この画面では傾きセンサーとカメラが使えません。</strong><br><span class="note">記録・写真での計測・角度の手入力・コピーは使えます。現地でセンサーを使うには、単独で開ける版のURLを使ってください。</span>'}
+fillSpecies();clearForm();
+}
+</script>
+</body>
+</html>

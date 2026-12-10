@@ -151,7 +151,11 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
   <details class="card"><summary>センサーが使えないとき（角度を手入力）</summary>
     <div class="row"><div><label for="t-m1">てっぺんの仰角（度）</label><input id="t-m1" inputmode="decimal"></div><div><label for="t-m2">根元の角度（度・下はマイナス）</label><input id="t-m2" inputmode="decimal"></div></div>
   </details>
-  <div class="card" style="text-align:center"><div class="note">樹高 H = D ×（tan てっぺん − tan 根元）</div><div class="result" id="t-res">― m</div></div>
+  <div class="card" style="text-align:center"><div class="note">樹高 H = D ×（tan てっぺん − tan 根元）</div><div class="result" id="t-res">― m</div><div class="note" id="t-calNote"></div></div>
+  <details class="card" id="t-cal"><summary>既知の高さで補正（キャリブレーション）</summary>
+    <p class="note">高さの分かっている物を上と同じ手順で測ってから、本当の高さを入れて「補正係数を決める」を押します。</p>
+    <div class="row"><div><label for="t-true">本当の高さ（m）</label><input id="t-true" inputmode="decimal"></div><div style="flex:0 1 auto"><button class="pri" id="t-setk">補正係数を決める</button></div></div>
+  </details>
   <div class="row"><button class="pri" id="t-use" disabled>この値を使う</button><button id="t-back">戻る</button></div>
 </section>
 
@@ -198,6 +202,27 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
   <label for="g-stride">歩幅（m）<span class="tag">初期値は推測</span></label><input id="g-stride" inputmode="decimal">
   <label for="g-sp">よく使う樹種（読点か改行で区切る）</label><textarea id="g-sp" rows="4"></textarea>
   <button class="pri" id="g-save" style="margin-top:10px">設定を保存</button>
+  <h2>キャリブレーション（補正）</h2>
+  <div class="card">
+    <strong>1. 傾きセンサーのゼロ点</strong>
+    <ol class="steps note"><li>平らな机などにiPhoneを画面を上にして置き（ケースは測るときと同じ状態で）、「1回目」を押す。</li><li>同じ場所で向きを180°回して置き直し、「2回目」を押す。</li></ol>
+    <p class="note">2方向の平均を取るので、置いた台が少し傾いていても打ち消されます。</p>
+    <div class="row"><button id="c-sensor">センサーを使う</button><button class="acc" id="c-z1" disabled>1回目</button><button class="acc" id="c-z2" disabled>2回目</button></div>
+    <p class="note">いまの値：前後 <span class="num" id="c-rb">―</span>／左右 <span class="num" id="c-rg">―</span><br>補正値：<span class="num" id="c-off"></span></p>
+    <button class="sm" id="c-zr">ゼロ点を元に戻す</button>
+  </div>
+  <div class="card">
+    <strong>2. 樹高の補正係数</strong>
+    <p class="note">高さの分かっている物（電柱・建物・ポールなど）を「傾きで測る」で測り、その画面の「既知の高さで補正」で本当の高さを入れると、ずれの比率を係数にして以後の樹高に掛けます。照準のくせや機種の差をまとめて補正します。</p>
+    <p>いまの係数：<span class="num" id="c-hk"></span></p>
+    <button class="sm" id="c-hkr">係数を1.000に戻す</button>
+  </div>
+  <div class="card">
+    <strong>3. 歩幅</strong>
+    <p class="note">巻尺で測った距離（20m程度）を普段どおり歩き、歩数を入れます。</p>
+    <div class="row"><div><label for="c-sd">歩いた距離（m）</label><input id="c-sd" inputmode="decimal" placeholder="20"></div><div><label for="c-sn">歩数</label><input id="c-sn" inputmode="numeric"></div></div>
+    <button class="pri" id="c-ss" style="margin-top:8px">歩幅を計算して保存</button>
+  </div>
   <h2>測り方と精度のめやす</h2>
   <div class="card note">
     <p><strong>樹高（傾き）</strong>：角度の読み取り誤差±1°、距離15mで約±0.3m。距離の誤差はそのまま比率で効きます（距離が5%違えば樹高も5%違う）。てっぺんが見えにくい広葉樹は高めに出やすいので注意。</p>
@@ -276,14 +301,18 @@ $('b-gps').onclick=()=>{if(!navigator.geolocation){toast('位置情報が使え�
   ()=>{$('f-gps').textContent='緯度経度：取得できませんでした';},{enableHighAccuracy:true,timeout:15000})};
 
 /* ---- 樹高：傾き ---- */
-let samples=[],a1=null,a2=null,sensorOn=false,stream=null;
+let samples=[],rawB=[],rawG=[],a1=null,a2=null,sensorOn=false,stream=null;
+set.offB=set.offB||0;set.offG=set.offG||0;set.hk=set.hk||1;
 $('t-stride').textContent=set.stride;
 $('t-step').oninput=()=>{const n=num($('t-step').value);if(n!=null){$('t-d').value=(n*set.stride).toFixed(1);calcH()}};
 $('t-d').oninput=calcH;$('t-m1').oninput=$('t-m2').oninput=calcH;
 const rad=d=>d*Math.PI/180,deg=r=>r*180/Math.PI;
-function elev(e){const b=rad(e.beta||0),g=rad(e.gamma||0);
+function elev(e){const b=rad((e.beta||0)-set.offB),g=rad((e.gamma||0)-set.offG);
   return $('t-mode').value==='cam'?deg(Math.asin(Math.max(-1,Math.min(1,-Math.cos(b)*Math.cos(g))))):deg(Math.asin(Math.sin(b)))}
-function onOri(e){if(e.beta==null)return;samples.push(elev(e));if(samples.length>12)samples.shift();
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function onOri(e){if(e.beta==null)return;rawB.push(e.beta);rawG.push(e.gamma||0);if(rawB.length>20){rawB.shift();rawG.shift()}
+  $('c-rb').textContent=avg(rawB).toFixed(2)+'°';$('c-rg').textContent=avg(rawG).toFixed(2)+'°';
+  samples.push(elev(e));if(samples.length>12)samples.shift();
   const a=cur();$('t-ang').textContent=(a>=0?'+':'')+a.toFixed(1)+'°';
   const sd=Math.sqrt(samples.reduce((s,x)=>s+(x-a)**2,0)/samples.length);
   $('t-msg').textContent=sd>0.6?'手ぶれしています。脇をしめて静止してください':'安定しています';}
@@ -293,20 +322,26 @@ async function startCam(){if($('t-mode').value!=='cam'||!navigator.mediaDevices?
   catch(e){$('t-vid').classList.add('hide');toast('カメラが使えません。「本体の上端で照準」に切り替えてください')}}
 function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('t-vid').classList.add('hide')}
 $('t-mode').onchange=()=>{samples=[];$('t-edgeNote').classList.toggle('hide',$('t-mode').value==='cam');stopCam();if(sensorOn)startCam()};
-$('t-start').onclick=async()=>{
+async function ensureSensor(){
   try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const p=await DeviceOrientationEvent.requestPermission();if(p!=='granted')throw new Error('denied')}}
-  catch(e){$('t-msg').textContent='傾きセンサーの許可が得られませんでした。下の「角度を手入力」を使ってください';return}
-  if(!sensorOn){window.addEventListener('deviceorientation',onOri);sensorOn=true}
+  catch(e){return false}
+  if(!sensorOn){window.addEventListener('deviceorientation',onOri);sensorOn=true}return true}
+$('t-start').onclick=async()=>{
+  if(!await ensureSensor()){$('t-msg').textContent='傾きセンサーの許可が得られませんでした。下の「角度を手入力」を使ってください';return}
   setTimeout(()=>{if(!samples.length)$('t-msg').textContent='センサーの値が来ません。このページでは傾きセンサーが使えない可能性があります'},2500);
   $('t-top').disabled=$('t-base').disabled=false;$('t-msg').textContent='センサー待ち…';startCam()};
 $('t-top').onclick=()=>{if(!samples.length)return;a1=cur();$('t-a1').textContent=a1.toFixed(1)+'°';$('t-m1').value=a1.toFixed(1);calcH()};
 $('t-base').onclick=()=>{if(!samples.length)return;a2=cur();$('t-a2').textContent=a2.toFixed(1)+'°';$('t-m2').value=a2.toFixed(1);calcH()};
-let hRes=null;
-function calcH(){const d=num($('t-d').value),x1=num($('t-m1').value),x2=num($('t-m2').value);hRes=null;
-  if(d!=null&&x1!=null&&x2!=null&&x1<89&&x2>-89&&x1>x2){hRes=d*(Math.tan(rad(x1))-Math.tan(rad(x2)))}
-  $('t-res').textContent=hRes==null?'― m':hRes.toFixed(1)+' m';$('t-use').disabled=hRes==null}
+let hRes=null,hRaw=null;
+function calNote(){const z=set.offB||set.offG,k=set.hk!==1;return [z&&'ゼロ点補正あり',k&&`補正係数 ×${set.hk.toFixed(3)}`].filter(Boolean).join('・')}
+function calcH(){const d=num($('t-d').value),x1=num($('t-m1').value),x2=num($('t-m2').value);hRes=hRaw=null;
+  if(d!=null&&x1!=null&&x2!=null&&x1<89&&x2>-89&&x1>x2){hRaw=d*(Math.tan(rad(x1))-Math.tan(rad(x2)));hRes=hRaw*set.hk}
+  $('t-res').textContent=hRes==null?'― m':hRes.toFixed(1)+' m';$('t-use').disabled=hRes==null;const n=calNote();$('t-calNote').textContent=n?n+' を適用中':''}
+$('t-setk').onclick=()=>{const t=num($('t-true').value);if(hRaw==null){toast('先に物の高さを測ってください');return}if(!t||t<=0){toast('本当の高さを入れてください');return}
+  const k=t/hRaw;if(k<0.8||k>1.25){toast(`ずれが大きすぎます（×${k.toFixed(2)}）。距離や照準を確かめて測り直してください`);return}
+  set.hk=k;store(SKEY,set);calcH();calShow();toast(`補正係数を ×${k.toFixed(3)} にしました`)};
 $('b-hTilt').onclick=()=>{a1=a2=null;$('t-a1').textContent=$('t-a2').textContent='―';$('t-m1').value=$('t-m2').value='';calcH();show('tilt')};
-$('t-use').onclick=()=>{$('f-h').value=hRes.toFixed(1);hMethod=`傾き（D=${$('t-d').value}m）`;$('f-hm').textContent='測り方：'+hMethod;show('rec')};
+$('t-use').onclick=()=>{$('f-h').value=hRes.toFixed(1);hMethod=`傾き（D=${$('t-d').value}m${calNote()?'、'+calNote():''}）`;$('f-hm').textContent='測り方：'+hMethod;show('rec')};
 $('t-back').onclick=()=>show('rec');
 
 /* ---- 写真で測る（共通） ---- */
@@ -373,6 +408,17 @@ $('s-csv').onclick=()=>saveFile(`${today()}_樹木集計.csv`,csvOf([SH,...sumRo
 $('s-copy').onclick=()=>copy(tsvOf([SH,...sumRows()]));
 
 /* ---- 設定 ---- */
+function calShow(){$('c-off').textContent=`前後 ${set.offB.toFixed(2)}°／左右 ${set.offG.toFixed(2)}°`;$('c-hk').textContent='×'+set.hk.toFixed(3);$('g-stride').value=set.stride;$('t-stride').textContent=set.stride}
+let z1=null;
+$('c-sensor').onclick=async()=>{if(!await ensureSensor()){toast('傾きセンサーの許可が得られませんでした');return}$('c-z1').disabled=false;setTimeout(()=>{if(!rawB.length)toast('センサーの値が来ません')},2500)};
+$('c-z1').onclick=()=>{if(rawB.length<10){toast('少し待ってから押してください');return}if(Math.abs(avg(rawB))>10||Math.abs(avg(rawG))>10){toast('iPhoneを平らに置いてください');return}z1=[avg(rawB),avg(rawG)];$('c-z2').disabled=false;toast('向きを180°回して置き、「2回目」を押してください')};
+$('c-z2').onclick=()=>{if(!z1)return;const b=avg(rawB),g=avg(rawG);if(Math.abs(b)>10||Math.abs(g)>10){toast('iPhoneを平らに置いてください');return}
+  set.offB=(z1[0]+b)/2;set.offG=(z1[1]+g)/2;store(SKEY,set);z1=null;$('c-z2').disabled=true;samples=[];calShow();toast('ゼロ点を保存しました')};
+$('c-zr').onclick=()=>{set.offB=set.offG=0;store(SKEY,set);calShow();toast('ゼロ点を元に戻しました')};
+$('c-hkr').onclick=()=>{set.hk=1;store(SKEY,set);calShow();toast('補正係数を1.000に戻しました')};
+$('c-ss').onclick=()=>{const d=num($('c-sd').value),n=num($('c-sn').value);if(!d||!n){toast('距離と歩数を入れてください');return}const st=Math.round(d/n*100)/100;if(st<0.3||st>1.2){toast('歩幅が不自然です。入力を確かめてください');return}
+  set.stride=st;store(SKEY,set);calShow();toast(`歩幅を ${st} m にしました`)};
+calShow();
 $('g-stride').value=set.stride;$('g-sp').value=set.species;
 $('g-save').onclick=()=>{const s=num($('g-stride').value);if(s&&s>0.2&&s<1.5)set.stride=s;set.species=$('g-sp').value;store(SKEY,set);$('t-stride').textContent=set.stride;fillSpecies();toast('設定を保存しました')};
 $('g-wipe').onclick=()=>{const b=$('g-wipe');if(!b.dataset.armed){b.dataset.armed=1;b.textContent='もう一度押すと全部消えます';b.classList.add('acc');return}

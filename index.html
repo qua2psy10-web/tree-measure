@@ -186,7 +186,7 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
 <!-- ===== 集計 ===== -->
 <section class="view" id="v-sum">
   <h2>樹種・規格ごとの本数</h2>
-  <p class="note">樹高3m以上は高木として幹周で、3m未満は樹高で区分しています（令和8年度 土木工事数量算出要領 第4編1章 公園植栽工の区分による）。</p>
+  <p class="note">区分の出典：<span id="s-src"></span> <span class="tag">要確認</span><br>境界は「以上・未満」です（樹高3.0mちょうどは高木、幹周25cmちょうどはC25～40cm）。</p>
   <div class="scroll"><table><thead><tr><th>樹種</th><th>規格区分</th><th class="n">本数</th></tr></thead><tbody id="s-body"></tbody></table></div>
   <p class="note" id="s-total"></p>
   <div class="row"><button id="s-csv">集計をCSVで保存</button><button id="s-copy">集計をコピー</button></div>
@@ -358,13 +358,15 @@ $('x-csv').onclick=()=>{if(!recs.length){toast('記録がありません');retur
 $('x-copy').onclick=()=>{if(!recs.length){toast('記録がありません');return}copy(tsvOf([HEAD,...sorted().map(rowOf)]))};
 
 /* ---- 集計 ---- */
-function kubun(r){const h=r.h,c=r.c;if(h==null)return '樹高未入力';
-  if(h>=3){if(c==null)return '高木（幹周未入力）';if(c<15)return '高木 C15cm未満';if(c<25)return '高木 C15〜25cm未満';if(c<40)return '高木 C25〜40cm未満';if(c<60)return '高木 C40〜60cm未満';if(c<90)return '高木 C60〜90cm未満';return '高木 C90cm以上（区分外）'}
-  if(h<0.5)return '低木 H0.5m未満';if(h<1)return '中木 H0.5〜1.0m未満';if(h<2)return '中木 H1.0〜2.0m未満';return '中木 H2.0〜3.0m未満'}
-const KORDER=['低木 H0.5m未満','中木 H0.5〜1.0m未満','中木 H1.0〜2.0m未満','中木 H2.0〜3.0m未満','高木 C15cm未満','高木 C15〜25cm未満','高木 C25〜40cm未満','高木 C40〜60cm未満','高木 C60〜90cm未満','高木 C90cm以上（区分外）','高木（幹周未入力）','樹高未入力'];
+/* 規格区分表：基準を変えるときはここだけ差し替える。by は判定に使う値（h:樹高m, c:幹周cm）、lt は未満の上限 */
+const STD={name:'造園修景積算の手引き（造園修景積算研究会 編著、建設物価調査会、改訂2版 2023年4月）。区分値は国交省 公園緑地工事数量算出要領 第2章 植栽（2.1.1 高木植栽工・2.1.2 中低木植栽工）による（手引き本文との照合待ち）',
+  groups:[{when:r=>r.h>=3,by:'c',need:'幹周',classes:[[15,'高木 C15cm未満'],[25,'高木 C15～25cm'],[40,'高木 C25～40cm'],[60,'高木 C40～60cm'],[90,'高木 C60～90cm'],[Infinity,'高木 C90cm以上（区分外）']]},
+          {when:r=>r.h<3,by:'h',need:'樹高',classes:[[0.5,'中低木 H50cm未満'],[1,'中低木 H50～100cm'],[2,'中低木 H100～200cm'],[3,'中低木 H200～300cm']]}]};
+const KORDER=[...STD.groups.flatMap(g=>g.classes.map(c=>c[1])),...STD.groups.map(g=>'（'+g.need+'未入力）'),'樹高未入力'];
+function kubun(r){if(r.h==null)return '樹高未入力';for(const g of STD.groups){if(!g.when(r))continue;const v=r[g.by];if(v==null)return '（'+g.need+'未入力）';for(const [lt,n] of g.classes)if(v<lt)return n}return '区分外'}
 function sumRows(){const m=new Map();for(const r of recs){const k=r.sp+'|'+kubun(r);m.set(k,(m.get(k)||0)+1)}
   return [...m].map(([k,n])=>[...k.split('|'),n]).sort((a,b)=>a[0].localeCompare(b[0],'ja')||KORDER.indexOf(a[1])-KORDER.indexOf(b[1]))}
-function renderSum(){const S=sumRows();$('s-body').innerHTML=S.length?S.map(s=>`<tr><td>${esc(s[0])}</td><td>${esc(s[1])}</td><td class="n num">${s[2]}</td></tr>`).join(''):'<tr><td colspan="3" class="note">まだ記録がありません。</td></tr>';
+function renderSum(){$('s-src').textContent=STD.name;const S=sumRows();$('s-body').innerHTML=S.length?S.map(s=>`<tr><td>${esc(s[0])}</td><td>${esc(s[1])}</td><td class="n num">${s[2]}</td></tr>`).join(''):'<tr><td colspan="3" class="note">まだ記録がありません。</td></tr>';
   $('s-total').textContent=S.length?`合計 ${recs.length}本・${new Set(recs.map(r=>r.sp)).size}樹種`:''}
 const SH=['樹種','規格区分','本数'];
 $('s-csv').onclick=()=>saveFile(`${today()}_樹木集計.csv`,csvOf([SH,...sumRows()]));

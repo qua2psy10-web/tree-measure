@@ -88,7 +88,8 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
   <div class="card">
     <div class="row">
       <div><label for="f-c">幹周 C（cm）<span class="tag">地上1.2m</span></label><input id="f-c" inputmode="decimal" placeholder="0"></div>
-      <div style="flex:0 1 auto"><button id="b-cPhoto">写真で測る</button></div>
+      <div style="flex:0 1 auto"><button class="pri" id="b-cDist">距離で測る</button></div>
+      <div style="flex:0 1 auto"><button id="b-cPhoto">基準物の写真で</button></div>
     </div>
     <label><input type="checkbox" id="f-multi" style="width:auto"> 株立ち（幹が複数）</label>
     <div id="multiBox" class="hide">
@@ -159,6 +160,31 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
   <div class="row"><button class="pri" id="t-use" disabled>この値を使う</button><button id="t-back">戻る</button></div>
 </section>
 
+<!-- ===== 幹周：距離とカメラ ===== -->
+<section class="view" id="v-trunk">
+  <h2 id="k-title">幹周を距離で測る</h2>
+  <ol class="steps note" id="k-steps"></ol>
+  <div class="row" id="k-trunkIn">
+    <div><label for="k-d">幹の表面までの水平距離（m）</label><input id="k-d" inputmode="decimal" placeholder="例：2.0"></div>
+    <div><label for="k-step">歩数から計算</label><input id="k-step" inputmode="numeric" placeholder="歩数"></div>
+  </div>
+  <div class="row hide" id="k-calIn">
+    <div><label for="k-w">物の幅（m）</label><input id="k-w" inputmode="decimal" placeholder="例：1.0"></div>
+    <div><label for="k-cd">物までの水平距離（m）</label><input id="k-cd" inputmode="decimal" placeholder="例：3.0"></div>
+  </div>
+  <div class="row" style="margin-top:10px"><button class="pri" id="k-live">カメラを起動</button><div style="flex:1 1 160px"><input type="file" id="k-file" accept="image/*" capture="environment" aria-label="写真を選ぶ"></div></div>
+  <div class="vid hide" id="k-vid"><video id="k-video" playsinline muted autoplay></video><div class="x"></div></div>
+  <div class="row hide" id="k-snapRow"><button class="acc" id="k-snap">この画面で止める</button><div class="note" style="align-self:center">カメラの傾き <span class="num" id="k-lvl">―</span>（0°に近いほど水平）</div></div>
+  <p class="note" id="k-next"></p>
+  <canvas class="ph hide" id="k-cv"></canvas>
+  <div class="hide" id="k-nudge" style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:center">
+    <div><div class="note">左端を細かく</div><button class="sm" style="width:56px" data-n="0,-1">◀</button> <button class="sm" style="width:56px" data-n="0,1">▶</button></div>
+    <div><div class="note">右端を細かく</div><button class="sm" style="width:56px" data-n="1,-1">◀</button> <button class="sm" style="width:56px" data-n="1,1">▶</button></div></div>
+  <div class="row" style="margin-top:8px"><button class="sm" id="k-undo">1点戻す</button><button class="sm" id="k-reset">撮り直す</button></div>
+  <div class="card" style="text-align:center"><div class="result" id="k-res">―</div><div class="note" id="k-sub"></div></div>
+  <div class="row"><button class="pri" id="k-use" disabled>この値を使う</button><button id="k-back">戻る</button></div>
+</section>
+
 <!-- ===== 写真で測る（共通） ===== -->
 <section class="view" id="v-photo">
   <h2 id="p-title"></h2>
@@ -218,7 +244,13 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
     <button class="sm" id="c-hkr">係数を1.000に戻す</button>
   </div>
   <div class="card">
-    <strong>3. 歩幅</strong>
+    <strong>3. カメラの画角（幹周を距離で測るとき用）</strong>
+    <p class="note">幅の分かる物（1mの棒、ドア、横に置いた箱尺など）から決まった距離に立ち、画面上で両端を押して画角を合わせます。カメラ起動と写真では画角が違うので、使う方でそれぞれ1回行ってください。</p>
+    <p class="note">カメラ：<span id="c-fCam"></span>／写真：<span id="c-fFile"></span></p>
+    <div class="row"><button class="pri" id="c-fov">画角を合わせる</button><button class="sm" id="c-fovr">画角を初期値に戻す</button></div>
+  </div>
+  <div class="card">
+    <strong>4. 歩幅</strong>
     <p class="note">巻尺で測った距離（20m程度）を普段どおり歩き、歩数を入れます。</p>
     <div class="row"><div><label for="c-sd">歩いた距離（m）</label><input id="c-sd" inputmode="decimal" placeholder="20"></div><div><label for="c-sn">歩数</label><input id="c-sn" inputmode="numeric"></div></div>
     <button class="pri" id="c-ss" style="margin-top:8px">歩幅を計算して保存</button>
@@ -228,6 +260,7 @@ ol.steps{padding-left:1.3em;margin:6px 0}ol.steps li{margin:4px 0}
     <p><strong>樹高（傾き）</strong>：角度の読み取り誤差±1°、距離15mで約±0.3m。距離の誤差はそのまま比率で効きます（距離が5%違えば樹高も5%違う）。てっぺんが見えにくい広葉樹は高めに出やすいので注意。</p>
     <p><strong>樹高（写真）</strong>：高さの分かる物（箱尺など）を木の横に立てて撮影。上を見上げる写真ほど誤差が大きく、10〜20%ずれることがあります。</p>
     <p><strong>幹周（写真）</strong>：幅の分かる物（定規・A4用紙など）を幹の1.2mの高さに当て、正面から撮影。幹を円とみなして直径×πで計算するので、楕円や凹凸のある幹は5〜10%ずれます。<strong>規格の判定には巻尺の実測をおすすめします。</strong></p>
+    <p><strong>幹周（距離）</strong>：幹までの距離とカメラの画角から直径を出し、円とみなして周長にします。距離の誤差がそのまま効く（距離が5%違えば幹周も5%違う）ので、距離は巻尺で測ってください。画角を合わせた上で、5〜10%程度が目安です。</p>
     <p><strong>枝張</strong>：巻尺か歩測で最長・最短方向を測って入力してください。</p>
   </div>
   <h2>データ</h2>
@@ -262,7 +295,7 @@ const inFrame=(()=>{try{return window.self!==window.top}catch(e){return true}})(
 let back='rec';
 function show(v){document.querySelectorAll('section.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
-  if(v==='list')renderList();if(v==='sum')renderSum();scrollTo(0,0);if(v!=='tilt')stopCam()}
+  if(v==='list')renderList();if(v==='sum')renderSum();scrollTo(0,0);if(v!=='tilt')stopCam();if(v!=='trunk')stopK()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
 
 let tt;function toast(msg,undo){$('toastMsg').textContent=msg;$('toastBtn').classList.toggle('hide',!undo);$('toastBtn').onclick=()=>{undo();$('toast').style.display='none'};$('toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>$('toast').style.display='none',undo?6000:2500)}
@@ -301,7 +334,7 @@ $('b-gps').onclick=()=>{if(!navigator.geolocation){toast('位置情報が使え�
   ()=>{$('f-gps').textContent='緯度経度：取得できませんでした';},{enableHighAccuracy:true,timeout:15000})};
 
 /* ---- 樹高：傾き ---- */
-let samples=[],rawB=[],rawG=[],a1=null,a2=null,sensorOn=false,stream=null;
+let camEl=null,samples=[],rawB=[],rawG=[],a1=null,a2=null,sensorOn=false,stream=null;
 set.offB=set.offB||0;set.offG=set.offG||0;set.hk=set.hk||1;
 $('t-stride').textContent=set.stride;
 $('t-step').oninput=()=>{const n=num($('t-step').value);if(n!=null){$('t-d').value=(n*set.stride).toFixed(1);calcH()}};
@@ -312,6 +345,7 @@ function elev(e){const b=rad((e.beta||0)-set.offB),g=rad((e.gamma||0)-set.offG);
 const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
 function onOri(e){if(e.beta==null)return;rawB.push(e.beta);rawG.push(e.gamma||0);if(rawB.length>20){rawB.shift();rawG.shift()}
   $('c-rb').textContent=avg(rawB).toFixed(2)+'°';$('c-rg').textContent=avg(rawG).toFixed(2)+'°';
+  {const b=rad(e.beta-set.offB),g=rad((e.gamma||0)-set.offG);camEl=deg(Math.asin(Math.max(-1,Math.min(1,-Math.cos(b)*Math.cos(g)))))}
   samples.push(elev(e));if(samples.length>12)samples.shift();
   const a=cur();$('t-ang').textContent=(a>=0?'+':'')+a.toFixed(1)+'°';
   const sd=Math.sqrt(samples.reduce((s,x)=>s+(x-a)**2,0)/samples.length);
@@ -343,6 +377,58 @@ $('t-setk').onclick=()=>{const t=num($('t-true').value);if(hRaw==null){toast('�
 $('b-hTilt').onclick=()=>{a1=a2=null;$('t-a1').textContent=$('t-a2').textContent='―';$('t-m1').value=$('t-m2').value='';calcH();show('tilt')};
 $('t-use').onclick=()=>{$('f-h').value=hRes.toFixed(1);hMethod=`傾き（D=${$('t-d').value}m${calNote()?'、'+calNote():''}）`;$('f-hm').textContent='測り方：'+hMethod;show('rec')};
 $('t-back').onclick=()=>show('rec');
+
+
+/* ---- 幹周：距離とカメラ ---- */
+/* 画角は「焦点距離(px) ÷ 画像の長辺(px)」で保存する。カメラ起動(fCam)と写真(fFile)で別に持つ */
+const F_DEF=0.73;
+const tk={mode:'trunk',src:null,img:null,W:0,H:0,pts:[],stream:null,res:null,timer:null};
+const fKey=src=>src==='cam'?'fCam':'fFile';
+const fOf=src=>set[fKey(src)]||F_DEF;
+function stopK(){if(tk.stream){tk.stream.getTracks().forEach(t=>t.stop());tk.stream=null}clearInterval(tk.timer);$('k-vid').classList.add('hide');$('k-snapRow').classList.add('hide')}
+function openTrunk(mode){tk.mode=mode;const cal=mode==='calib';
+  $('k-title').textContent=cal?'カメラの画角を合わせる':'幹周を距離で測る';
+  $('k-steps').innerHTML=(cal?['幅の分かる物から、決まった水平距離（3m程度）の所に立つ。','物の幅と距離を入れ、カメラを起動するか写真を撮る。','画面上で物の左端と右端を押し、「画角を保存」を押す。']
+    :['幹から1.5〜3m離れ、幹の表面までの水平距離を巻尺で測って入れる（歩測は誤差が大きくなります）。','iPhoneを地上1.2mの高さで水平に構え、幹が画面の中央に来るようにして「この画面で止める」（または写真を撮る）。','止まった画面で幹の左端と右端を押す。']).map(x=>`<li>${x}</li>`).join('');
+  $('k-trunkIn').classList.toggle('hide',cal);$('k-calIn').classList.toggle('hide',!cal);$('k-use').textContent=cal?'画角を保存':'この値を使う';
+  tk.img=null;tk.pts=[];$('k-file').value='';$('k-cv').classList.add('hide');kCalc();show('trunk')}
+$('b-cDist').onclick=()=>openTrunk('trunk');$('c-fov').onclick=()=>openTrunk('calib');
+$('c-fovr').onclick=()=>{delete set.fCam;delete set.fFile;store(SKEY,set);calShow();toast('画角を初期値に戻しました')};
+$('k-step').oninput=()=>{const n=num($('k-step').value);if(n!=null){$('k-d').value=(n*set.stride).toFixed(2);kCalc()}};
+['k-d','k-w','k-cd'].forEach(i=>$(i).oninput=kCalc);
+$('k-live').onclick=async()=>{ensureSensor();stopK();
+  if(!navigator.mediaDevices?.getUserMedia){toast('この画面ではカメラが使えません。写真を選んでください');return}
+  try{tk.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1440}},audio:false});$('k-video').srcObject=tk.stream;
+    $('k-vid').classList.remove('hide');$('k-snapRow').classList.remove('hide');$('k-cv').classList.add('hide');
+    tk.timer=setInterval(()=>{$('k-lvl').textContent=camEl==null?'―':(camEl>=0?'+':'')+camEl.toFixed(1)+'°'},200)}
+  catch(e){toast('カメラが使えません。写真を選んでください')}};
+$('k-snap').onclick=()=>{const v=$('k-video');if(!v.videoWidth)return;const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
+  setImg(c,c.width,c.height,'cam');stopK()};
+$('k-file').onchange=()=>{const fl=$('k-file').files[0];if(!fl)return;stopK();const im=new Image();im.onload=()=>setImg(im,im.naturalWidth,im.naturalHeight,'file');im.src=URL.createObjectURL(fl)};
+function setImg(im,W,H,src){tk.img=im;tk.W=W;tk.H=H;tk.src=src;tk.pts=[];$('k-cv').classList.remove('hide');kDraw();kCalc()}
+function kDraw(){const cv=$('k-cv');if(!tk.img)return;const Wc=cv.clientWidth||600,sc=Wc/tk.W;cv.width=Wc*devicePixelRatio;cv.height=tk.H*sc*devicePixelRatio;cv.style.height=tk.H*sc+'px';
+  const x=cv.getContext('2d');x.setTransform(devicePixelRatio*sc,0,0,devicePixelRatio*sc,0,0);x.drawImage(tk.img,0,0);
+  x.lineWidth=2/sc;x.strokeStyle='rgba(255,255,255,.6)';x.beginPath();x.moveTo(tk.W/2,0);x.lineTo(tk.W/2,tk.H);x.stroke();
+  x.lineWidth=3/sc;x.strokeStyle='#e0482b';for(const p of tk.pts){x.beginPath();x.moveTo(p.x,0);x.lineTo(p.x,tk.H);x.stroke()}}
+const roK=new ResizeObserver(kDraw);roK.observe($('k-cv'));
+$('k-cv').addEventListener('click',e=>{if(!tk.img||tk.pts.length>=2)return;const b=$('k-cv').getBoundingClientRect(),sc=b.width/tk.W;tk.pts.push({x:(e.clientX-b.left)/sc});kDraw();kCalc()});
+document.querySelectorAll('#k-nudge button').forEach(bt=>bt.onclick=()=>{const [i,d]=bt.dataset.n.split(',').map(Number);const ps=[...tk.pts].sort((p,q)=>p.x-q.x);if(ps[i]){ps[i].x+=d*Math.max(1,tk.W/1000);kDraw();kCalc()}});
+$('k-undo').onclick=()=>{tk.pts.pop();kDraw();kCalc()};
+$('k-reset').onclick=()=>{tk.img=null;tk.pts=[];$('k-file').value='';$('k-cv').classList.add('hide');kCalc()};
+const angW=(xL,xR,f,cx)=>Math.abs(Math.atan((xR-cx)/f)-Math.atan((xL-cx)/f));
+function kCalc(){const cal=tk.mode==='calib';tk.res=null;let res='―',sub='';
+  $('k-next').textContent=!tk.img?'カメラを起動するか、写真を選んでください':tk.pts.length<2?(cal?['物の左端','物の右端']:['幹の左端','幹の右端'])[tk.pts.length]+'を押してください':'2点そろいました';
+  if(tk.img&&tk.pts.length===2){const L=Math.max(tk.W,tk.H),cx=tk.W/2,[a,b]=tk.pts.map(p=>p.x).sort((p,q)=>p-q);
+    if(cal){const w=num($('k-w').value),d=num($('k-cd').value);
+      if(w&&d){const target=2*Math.atan(w/(2*d));let lo=0.1*L,hi=10*L;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(angW(a,b,m,cx)>target)lo=m;else hi=m}
+        tk.res=(lo+hi)/2/L;res=`画角係数 ${tk.res.toFixed(3)}`;sub=`水平の画角 約${(2*deg(Math.atan(tk.W/2/(tk.res*L)))).toFixed(0)}°（${tk.src==='cam'?'カメラ':'写真'}）`}}
+    else{const D=num($('k-d').value);if(D){const th=angW(a,b,fOf(tk.src)*L,cx),sn=Math.sin(th/2);if(sn<0.9){const r=D*sn/(1-sn);tk.res=2*Math.PI*r*100;res=`幹周 ${tk.res.toFixed(0)} cm`;
+      sub=`直径 約${(2*r*100).toFixed(1)}cm（見込み角 ${deg(th).toFixed(1)}°）`+(set[fKey(tk.src)]?'':' ※画角が未調整のため初期値で計算')}}}}
+  $('k-nudge').classList.toggle('hide',tk.pts.length<2);$('k-res').textContent=res;$('k-sub').textContent=sub;$('k-use').disabled=tk.res==null}
+$('k-use').onclick=()=>{if(tk.res==null)return;
+  if(tk.mode==='calib'){set[fKey(tk.src)]=tk.res;store(SKEY,set);calShow();toast(`${tk.src==='cam'?'カメラ':'写真'}の画角を保存しました`);show('set');return}
+  $('f-c').value=Math.round(tk.res);cMethod=`距離（D=${$('k-d').value}m、${tk.src==='cam'?'カメラ':'写真'}${set[fKey(tk.src)]?'':'、画角未調整'}）`;show('rec')};
+$('k-back').onclick=()=>show(tk.mode==='calib'?'set':'rec');
 
 /* ---- 写真で測る（共通） ---- */
 const P={h:{title:'樹高を写真で測る',ref:'基準物の高さ（m）',refDef:'2.0',pts:['基準物の上端','基準物の下端','木のてっぺん','木の根元'],
@@ -408,7 +494,7 @@ $('s-csv').onclick=()=>saveFile(`${today()}_樹木集計.csv`,csvOf([SH,...sumRo
 $('s-copy').onclick=()=>copy(tsvOf([SH,...sumRows()]));
 
 /* ---- 設定 ---- */
-function calShow(){$('c-off').textContent=`前後 ${set.offB.toFixed(2)}°／左右 ${set.offG.toFixed(2)}°`;$('c-hk').textContent='×'+set.hk.toFixed(3);$('g-stride').value=set.stride;$('t-stride').textContent=set.stride}
+function calShow(){$('c-fCam').textContent=set.fCam?set.fCam.toFixed(3):'未調整';$('c-fFile').textContent=set.fFile?set.fFile.toFixed(3):'未調整';$('c-off').textContent=`前後 ${set.offB.toFixed(2)}°／左右 ${set.offG.toFixed(2)}°`;$('c-hk').textContent='×'+set.hk.toFixed(3);$('g-stride').value=set.stride;$('t-stride').textContent=set.stride}
 let z1=null;
 $('c-sensor').onclick=async()=>{if(!await ensureSensor()){toast('傾きセンサーの許可が得られませんでした');return}$('c-z1').disabled=false;setTimeout(()=>{if(!rawB.length)toast('センサーの値が来ません')},2500)};
 $('c-z1').onclick=()=>{if(rawB.length<10){toast('少し待ってから押してください');return}if(Math.abs(avg(rawB))>10||Math.abs(avg(rawG))>10){toast('iPhoneを平らに置いてください');return}z1=[avg(rawB),avg(rawG)];$('c-z2').disabled=false;toast('向きを180°回して置き、「2回目」を押してください')};
